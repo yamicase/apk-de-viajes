@@ -1,0 +1,425 @@
+\documentclass[10pt,journal,compsoc,onecolumn]{IEEEtran}
+
+% PAQUETES
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-nodecimaldot]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{cite}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{geometry}
+\usepackage{tikz}
+\usetikzlibrary{babel,arrows.meta,shapes.geometric}
+
+\geometry{margin=1.65cm, top=1.5cm, bottom=1.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+
+% Estilo del código
+\lstset{
+  language=PHP,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{green!45!black}\itshape,
+  stringstyle=\color{red!60!black},
+  showstringspaces=false,
+  frame=single, breaklines=true, columns=fullflexible,
+  numbers=left, numberstyle=\tiny,
+  xleftmargin=1.5em, aboveskip=4pt, belowskip=4pt, tabsize=4,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1
+           {ñ}{{\~n}}1 {Ñ}{{\~N}}1 {°}{{\textdegree}}1 {ü}{{\"u}}1
+           {¡}{{!`}}1 {¿}{{?`}}1 {→}{{$\rightarrow$}}1
+}
+\renewcommand{\lstlistingname}{Código}
+\captionsetup{font=small}
+
+% DATOS DEL INFORME
+\title{\Huge\textbf{Venta de Pasajes de Bus con CodeIgniter 4: Arquitectura de Microservicios}\\\vspace{0.15cm}\Large Tarea 2: servicios independientes con API JSON sobre HTTP -- Grupo 19}
+\author{
+Quispe Gonzales Mark, Junior Yanac Minaya, David Tejada Ossio\\[0.3em]
+\small
+\begin{tabular}{rl}
+\textbf{Profesor} & : Jaime Ruben Pariona Quispe \\
+\textbf{Curso} & : Redes, Arquitectura y Comunicaciones \\
+\textbf{Escuela Profesional} & : Computación Científica \\
+\end{tabular}\\[0.2em]
+Universidad Nacional Mayor de San Marcos\\
+Lima, Perú -- 2026
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Este informe presenta el mismo sistema de venta de pasajes de bus de la Tarea 1, pero dividido en \emph{microservicios}: tres servicios independientes (pasajeros, viajes y pagos), cada uno con su propia base de datos MySQL y una API que responde JSON, y una aplicación web que solo muestra las páginas y los llama por HTTP. La compra involucra varios servicios y no puede usar una única transacción de base de datos, por lo que se implementó una orquestación en tres pasos con \emph{compensación} (si un paso falla, se deshacen los anteriores). Se simularon caídas de cada servicio para comprobar que el sistema falla de forma controlada y que las partes que no dependen del servicio caído siguen funcionando. Se midió el tiempo de respuesta frente a la versión monolítica: unos 80~ms por página en el monolito contra 150 a 230~ms con microservicios, porque cada llamada interna entre servicios añade unos 70~ms. Se incluyen el diseño, 19 casos de prueba con capturas y una tabla comparativa de ambas arquitecturas.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Microservicios, API REST, JSON, HTTP, CodeIgniter 4, MySQL, XAMPP, tolerancia a fallos, saga.
+\end{IEEEkeywords}
+
+\section{Introducción}
+La Tarea 1 implementó la venta de pasajes como una aplicación monolítica: un único proyecto con una sola base de datos. En clase se explicó que las aplicaciones pueden construirse también como \emph{microservicios}: componentes pequeños e independientes que cooperan por la red. Esta tarea aplica esa idea al mismo problema para poder compararlas con las mismas pruebas.
+
+El objetivo es (1) dividir el sistema en servicios con una responsabilidad clara y una base de datos propia, (2) comunicarlos mediante HTTP y JSON, (3) resolver la compra, que atraviesa varios servicios, sin una transacción única, y (4) comprobar el comportamiento del sistema cuando un servicio deja de responder. El tema encaja con el curso de Redes porque cada llamada entre servicios es una petición de red con su latencia, sus códigos de estado y sus posibles fallos.
+
+\section{Marco Teórico}
+\textbf{Microservicios.} Un sistema de microservicios es un conjunto de servicios pequeños, cada uno ejecutándose en su propio proceso y comunicándose mediante mecanismos ligeros, normalmente una API HTTP \cite{lewis-fowler,newman}. Cada servicio es dueño de sus datos, se puede desplegar y escalar por separado y, si falla, no tiene por qué arrastrar a los demás. A cambio, la aplicación pasa a ser un sistema distribuido: aparecen la latencia de red, los fallos parciales y la dificultad de mantener los datos consistentes.
+
+\textbf{API REST y códigos de estado.} Los servicios exponen recursos mediante URL y métodos HTTP (\texttt{GET}, \texttt{POST}, \texttt{DELETE}) \cite{fielding,rfc9110} y responden con un código de estado que indica el resultado (Tabla~\ref{tab:codigos}). El cuerpo se intercambia en JSON.
+
+\begin{table}[H]
+\centering
+\caption{Códigos de estado HTTP usados por los servicios}
+\label{tab:codigos}
+\begin{tabular}{cp{6.4cm}p{8cm}}
+\toprule
+\textbf{Código} & \textbf{Significado} & \textbf{Uso en el sistema} \\
+\midrule
+200 / 201 & Correcto / Creado & Consulta correcta; pasajero, reserva o pago creado \\
+402 & Pago requerido & El banco rechazó la tarjeta \\
+404 & No encontrado & Pasajero, viaje o pago inexistente \\
+409 & Conflicto & Asiento ya ocupado, viaje que ya salió, pago no reembolsable \\
+422 & Entidad no procesable & Datos que no pasan la validación \\
+503 & Servicio no disponible & El servicio está caído o apagado \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Base de datos por servicio y consistencia.} Si cada servicio tiene su base, una operación que toca varios servicios ya no puede protegerse con una transacción ACID. La alternativa es el patrón \emph{saga} \cite{saga}: la operación se divide en pasos locales y, si uno falla, se ejecutan \emph{acciones de compensación} que deshacen los pasos anteriores (por ejemplo, liberar el asiento reservado). La consistencia es entonces eventual y debe diseñarse con cuidado.
+
+\textbf{Tolerancia a fallos.} Un cliente de servicios debe fijar tiempos de espera (\emph{timeouts}), tratar los errores de red y los códigos 5xx como ``servicio no disponible'', y degradar su funcionamiento: ofrecer lo que sí se puede hacer sin el servicio caído \cite{newman}.
+
+\section{Metodología y Herramientas Utilizadas}
+Se tomó el diseño de la Tarea 1 y se separó por responsabilidades. Cada servicio es un proyecto CodeIgniter 4 independiente con su propia base de datos; la web es otro proyecto que consume los servicios con el cliente HTTP de CodeIgniter (\texttt{CURLRequest}). Las pruebas se hicieron desde el navegador y con \texttt{curl}, y se midieron tiempos de respuesta. La Tabla~\ref{tab:herr} resume las herramientas. El código fuente completo se entrega junto con el proyecto; este informe describe su funcionamiento sin reproducirlo.
+
+\begin{table}[H]
+\centering
+\caption{Herramientas utilizadas}
+\label{tab:herr}
+\begin{tabular}{lll}
+\toprule
+\textbf{Herramienta} & \textbf{Versión} & \textbf{Uso} \\
+\midrule
+XAMPP (Apache + PHP) & 8.2.12 & Servidor web (puerto 80), extensiones \texttt{curl} e \texttt{intl} \\
+MariaDB / MySQL (XAMPP) & 10.4 & Una base de datos por componente (puerto 3306) \\
+CodeIgniter 4 & 4.7.6 & Framework de los cuatro proyectos \\
+\texttt{CURLRequest} (CodeIgniter) & -- & Cliente HTTP de la web hacia los servicios \\
+phpMyAdmin, navegador y \texttt{curl} & -- & Verificación y pruebas \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Diseño y Procedimiento}
+
+\subsection{Descomposición en servicios}
+El sistema se dividió en tres servicios y una web (Tabla~\ref{tab:servicios}, Fig.~\ref{fig:arq}). La regla es que cada servicio es el único que accede a sus tablas: la web nunca consulta directamente las bases de los servicios, solo les hace peticiones HTTP.
+
+\begin{table}[H]
+\centering
+\caption{Componentes del sistema}
+\label{tab:servicios}
+\begin{tabular}{llp{6.6cm}l}
+\toprule
+\textbf{Componente} & \textbf{Base de datos} & \textbf{Responsabilidad} & \textbf{Salida} \\
+\midrule
+\texttt{ms-pasajeros} & \texttt{bus\_pasajeros} & Registrar y consultar pasajeros por DNI & JSON \\
+\texttt{ms-viajes} & \texttt{bus\_viajes} & Rutas, viajes y asientos (reservar y liberar) & JSON \\
+\texttt{ms-pagos} & \texttt{bus\_pagos} & Cobro simulado con tarjeta y reembolsos & JSON \\
+\texttt{ms-web} & \texttt{bus\_web} & Páginas HTML, orquestación de la compra y pasajes vendidos & HTML \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\small,
+  caja/.style={draw, rounded corners=3pt, minimum width=2.7cm, minimum height=1.0cm, align=center},
+  bd/.style={draw, cylinder, shape border rotate=90, aspect=0.25, minimum height=1.0cm, minimum width=1.5cm, align=center, font=\scriptsize, fill=blue!8}]
+  \node[caja, fill=gray!15] (nav) at (0,0) {Navegador\\(cliente)};
+  \node[caja, fill=green!12] (web) at (4.6,0) {\textbf{ms-web}\\páginas HTML};
+  \node[caja, fill=orange!15] (pas) at (9.4,2.4) {\textbf{ms-pasajeros}\\API JSON};
+  \node[caja, fill=orange!15] (via) at (9.4,0) {\textbf{ms-viajes}\\API JSON};
+  \node[caja, fill=orange!15] (pag) at (9.4,-2.4) {\textbf{ms-pagos}\\API JSON};
+  \node[bd] (b1) at (14.2,2.4) {bus\_\\pasajeros};
+  \node[bd] (b2) at (14.2,0) {bus\_\\viajes};
+  \node[bd] (b3) at (14.2,-2.4) {bus\_\\pagos};
+  \node[bd] (b0) at (4.6,-2.4) {bus\_\\web};
+  \draw[<->] (nav) -- node[above] {HTTP} node[below] {:80} (web);
+  \draw[->] (web) -- node[above, sloped] {HTTP/JSON} (pas);
+  \draw[->] (web) -- node[above] {HTTP/JSON} (via);
+  \draw[->] (web) -- node[above, sloped] {HTTP/JSON} (pag);
+  \draw[->] (pas) -- node[above] {SQL} (b1);
+  \draw[->] (via) -- node[above] {SQL} (b2);
+  \draw[->] (pag) -- node[above] {SQL} (b3);
+  \draw[->] (web) -- node[left] {SQL} (b0);
+\end{tikzpicture}
+\caption{Arquitectura de microservicios: cada servicio tiene su propia base de datos.}
+\label{fig:arq}
+\end{figure}
+
+\subsection{Contrato de las APIs}
+Los servicios publican los \emph{endpoints} de la Tabla~\ref{tab:api}. La raíz de cada servicio (\texttt{/}) devuelve un JSON con su nombre y su estado, lo que permite comprobar que está vivo. Cada servicio valida los datos que recibe; por ejemplo, la web no valida el teléfono del pasajero: envía el formulario a \texttt{ms-pasajeros} y muestra los errores que este devuelve con el código 422.
+
+\begin{table}[H]
+\centering
+\caption{Endpoints de los servicios}
+\label{tab:api}
+\small
+\begin{tabular}{llp{4.2cm}p{4.6cm}}
+\toprule
+\textbf{Servicio} & \textbf{Método y ruta} & \textbf{Función} & \textbf{Códigos de respuesta} \\
+\midrule
+pasajeros & \texttt{GET /api/pasajeros/\{dni\}} & Consultar un pasajero & 200, 404 \\
+pasajeros & \texttt{POST /api/pasajeros} & Registrar un pasajero & 201, 409, 422 \\
+viajes & \texttt{GET /api/rutas} & Listar las rutas & 200 \\
+viajes & \texttt{GET /api/viajes} & Listar viajes (filtros) & 200 \\
+viajes & \texttt{GET /api/viajes/\{id\}} & Viaje y asientos ocupados & 200, 404 \\
+viajes & \texttt{POST /api/viajes/\{id\}/reservar} & Reservar un asiento & 201, 404, 409, 422 \\
+viajes & \texttt{DELETE /api/viajes/\{id\}/asientos/\{n\}} & Liberar un asiento & 200, 404 \\
+pagos & \texttt{POST /api/pagos} & Cobrar con tarjeta & 201, 402, 422 \\
+pagos & \texttt{GET /api/pagos/\{id\}} & Consultar un pago & 200, 404 \\
+pagos & \texttt{POST /api/pagos/\{id\}/reembolsar} & Devolver el dinero & 200, 404, 409 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Despliegue en XAMPP}
+Los cuatro proyectos se copian a \texttt{C:\textbackslash xampp\textbackslash htdocs} y los atiende el mismo Apache (puerto 80), cada uno en su carpeta: por ejemplo, \texttt{http://127.0.0.1/ms-viajes/public/}. Cada proyecto tiene su propio \texttt{app/Config/App.php} (URL base), su \texttt{Database.php} (su base de datos) y una cookie de sesión distinta, porque todos comparten la dirección \texttt{127.0.0.1}. La web conoce las direcciones de los servicios en un archivo de configuración (\texttt{Config/Servicios.php}). En un despliegue real cada servicio estaría en su propio servidor o contenedor, con su propio puerto; aquí comparten Apache por simplicidad, pero la comunicación sigue siendo una petición HTTP completa entre aplicaciones independientes.
+
+\subsection{Cliente HTTP de la web}
+La clase \texttt{ApiClient} (\texttt{app/Libraries/ApiClient.php}) centraliza las llamadas. Fija tiempos de espera (2~s para conectar y 5~s en total), y convierte en una excepción \texttt{ServicioNoDisponible} cualquier fallo de conexión, un código 5xx o una respuesta que no sea JSON. Así, el resto del código solo distingue entre ``el servicio respondió'' y ``el servicio no está disponible''.
+
+\subsection{Un servicio: reserva de asientos}
+En \texttt{ms-viajes}, el método \texttt{Viajes::reservar()} comprueba que el viaje exista y no haya salido, que el asiento esté dentro del rango y lo reserva. La tabla \texttt{asientos\_reservados} tiene como clave primaria \texttt{(viaje\_id, asiento)}, por lo que dos reservas simultáneas del mismo asiento no pueden coexistir: la segunda recibe un 409.
+
+\subsection{Orquestación de la compra con compensación}
+Como cada servicio tiene su base de datos, la compra no se puede proteger con una transacción: \texttt{ms-web} ejecuta tres pasos y, si uno falla, compensa los anteriores (Tabla~\ref{tab:saga}, método \texttt{Pasajes::comprar()}).
+
+\begin{table}[H]
+\centering
+\caption{Pasos de la compra y compensaciones}
+\label{tab:saga}
+\small
+\begin{tabular}{cp{3.8cm}p{4.2cm}p{5.2cm}}
+\toprule
+\textbf{Paso} & \textbf{Llamada} & \textbf{Si todo va bien} & \textbf{Si falla} \\
+\midrule
+1 & \texttt{POST} a \texttt{ms-viajes} (reservar) & 201: asiento reservado & 409: se avisa que el asiento está ocupado; no se hizo nada más \\
+2 & \texttt{POST} a \texttt{ms-pagos} (cobrar) & 201: pago aprobado & 402 o servicio caído: \textbf{se libera el asiento} y no se cobra \\
+3 & \texttt{INSERT} en \texttt{bus\_web} (guardar el pasaje) & Pasaje guardado y boleto & Error: \textbf{se reembolsa el pago y se libera el asiento} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Para que el boleto y el panel del pasajero no dependan de otros servicios, cada pasaje guarda en \texttt{bus\_web} una copia (\emph{snapshot}) del origen, destino, fecha, hora y bus del viaje, y el nombre del pasajero. La anulación sigue el orden inverso: primero se reembolsa en \texttt{ms-pagos} (si está caído, no se cambia nada), luego se marca el pasaje como anulado y por último se libera el asiento en \texttt{ms-viajes}; si este último paso falla, el sistema avisa de que el asiento seguirá ocupado hasta liberarse manualmente. Esa es una limitación conocida de la consistencia eventual; un sistema real usaría una cola de mensajes con reintentos.
+
+\subsection{Simulación de caídas}
+Para la demostración se agregó a cada servicio un \emph{filtro} de CodeIgniter (\texttt{ServicioActivo}): si existe el archivo \texttt{writable/apagado.flag}, el servicio responde 503. El archivo \texttt{SIMULAR-CAIDA.bat} lo crea o lo borra, de modo que se puede ``apagar'' un servicio sin detener Apache.
+
+\section{Resultados y Análisis}
+
+\subsection{Pruebas funcionales}
+Se repitieron los casos de la Tarea 1 con la versión de microservicios (Tabla~\ref{tab:pruebas}, Fig.~\ref{fig:app}). Los datos de prueba son los mismos: DNI 70000001 (sin pasajes), 70000002 (con dos pasajes), 70000003 (solo un pasaje anulado) y 99999999 (no registrado).
+
+\begin{table}[H]
+\centering
+\caption{Casos de prueba funcionales}
+\label{tab:pruebas}
+\small
+\begin{tabular}{cp{5.8cm}p{8.4cm}}
+\toprule
+\textbf{N°} & \textbf{Entrada} & \textbf{Resultado obtenido} \\
+\midrule
+1 & DNI 99999999 (no registrado) & \texttt{ms-pasajeros} responde 404; la web muestra el formulario de registro \\
+2 & Registrar con nombre corto y teléfono con letras & \texttt{ms-pasajeros} responde 422 con los errores y la web los muestra \\
+3 & Registrar a Pedro Ramírez & 201; panel sin pasajes y mensaje de éxito \\
+4 & DNI 70000001 (sin pasajes) & Panel: ``todavía no tiene pasajes activos'' \\
+5 & DNI 70000002 (con pasajes) & Panel con dos pasajes activos \\
+6 & Comprar un asiento ocupado (forzado) & \texttt{ms-viajes} responde 409; no se cobra (pagos sin cambios) \\
+7 & Comprar con tarjeta que termina en 0 & \texttt{ms-pagos} responde 402; se libera el asiento reservado y se guarda el pago rechazado \\
+8 & Comprar asiento 10 con tarjeta válida & Boleto con el pasaje activo \\
+9 & Segunda compra en el mismo viaje & ``Ya tienes un pasaje activo en este viaje'' \\
+10 & Anular el pasaje de un bus que sale en 1 hora & ``No se puede anular: el bus sale en menos de 2 horas'' \\
+11 & Anular el pasaje recién comprado & Pago reembolsado, pasaje anulado y asiento liberado en \texttt{ms-viajes} \\
+12 & Volver a comprar el asiento anulado & Compra correcta \\
+13 & Abrir un boleto que no existe & Error 404 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!tbp]
+\centering
+\setlength{\fboxsep}{0pt}
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_02_registrar_caso1.png}}\caption{Caso 1: DNI no registrado}
+\end{subfigure}\hfill
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_05_panel_con_pasajes.png}}\caption{Caso 3: registrado con pasajes}
+\end{subfigure}\\[0.6em]
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_08_asientos.png}}\caption{Mapa de asientos (datos de \texttt{ms-viajes})}
+\end{subfigure}\hfill
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_09_pago_rechazado.png}}\caption{Pago rechazado por \texttt{ms-pagos} (402)}
+\end{subfigure}\\[0.6em]
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_10_boleto.png}}\caption{Boleto de la compra}
+\end{subfigure}\hfill
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_12_pasaje_anulado.png}}\caption{Pasaje anulado (reembolso y asiento libre)}
+\end{subfigure}
+\caption{La aplicación web de la Tarea 2: las pantallas son las mismas de la Tarea 1, pero los datos vienen de los servicios.}
+\label{fig:app}
+\end{figure}
+
+\subsection{Respuestas de los servicios}
+Cada servicio se puede consultar directamente desde el navegador o con \texttt{curl}, ya que responde JSON (Fig.~\ref{fig:json}). Un pasajero inexistente produce un 404 con un mensaje de error en JSON, no una página HTML.
+
+\begin{figure}[H]
+\centering
+\setlength{\fboxsep}{0pt}
+\fbox{\includegraphics[width=0.96\textwidth]{t2_20_json_pasajero.png}}\\[0.3em]
+{\small (a) \texttt{GET ms-pasajeros/api/pasajeros/70000002}}\\[0.6em]
+\fbox{\includegraphics[width=0.96\textwidth]{t2_21_json_viaje.png}}\\[0.3em]
+{\small (b) \texttt{GET ms-viajes/api/viajes/1} (incluye \texttt{asientos\_ocupados})}\\[0.6em]
+\fbox{\includegraphics[width=0.96\textwidth]{t2_22_json_pago.png}}\\[0.3em]
+{\small (c) \texttt{GET ms-pagos/api/pagos/1}}\\[0.6em]
+\fbox{\includegraphics[width=0.96\textwidth]{t2_23_json_no_existe.png}}\\[0.3em]
+{\small (d) \texttt{GET ms-pasajeros/api/pasajeros/99999999} (404)}
+\caption{Respuestas JSON de los servicios.}
+\label{fig:json}
+\end{figure}
+
+\subsection{Pruebas de fallos}
+Con \texttt{SIMULAR-CAIDA.bat} se apagó cada servicio por separado (Tabla~\ref{tab:fallos}, Fig.~\ref{fig:caidas}).
+
+\begin{table}[H]
+\centering
+\caption{Comportamiento del sistema cuando cae un servicio}
+\label{tab:fallos}
+\small
+\begin{tabular}{cp{3.4cm}p{4.2cm}p{5.8cm}}
+\toprule
+\textbf{N°} & \textbf{Servicio caído} & \textbf{Acción} & \textbf{Resultado} \\
+\midrule
+14 & \texttt{ms-pagos} & Comprar un asiento & Mensaje ``servicio de pagos no disponible''; no se cobra y el asiento queda libre (compensación) \\
+15 & \texttt{ms-pagos} & Anular un pasaje & No se anula nada y se informa el motivo \\
+16 & \texttt{ms-pagos} & Ver un boleto & Funciona: usa solo la base local \\
+17 & \texttt{ms-viajes} & Ver la lista de viajes & Mensaje de servicio no disponible; no se pueden comprar pasajes \\
+18 & \texttt{ms-viajes} & Ver el panel de un pasajero & Funciona normalmente \\
+19 & \texttt{ms-pasajeros} & Buscar un DNI & Mensaje de servicio no disponible \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!tbp]
+\centering
+\setlength{\fboxsep}{0pt}
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_13_pagos_caido_compra.png}}\caption{Pagos caído: la compra falla sin cobrar}
+\end{subfigure}\hfill
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_14_pagos_caido_anular.png}}\caption{Pagos caído: no se puede anular}
+\end{subfigure}\\[0.6em]
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_15_viajes_caido_lista.png}}\caption{Viajes caído: la lista no está disponible}
+\end{subfigure}\hfill
+\begin{subfigure}{0.47\textwidth}\centering
+\fbox{\includegraphics[width=0.98\linewidth]{t2_16_viajes_caido_panel_ok.png}}\caption{Viajes caído: el panel sigue funcionando}
+\end{subfigure}
+\caption{Fallos controlados cuando se apaga un servicio.}
+\label{fig:caidas}
+\end{figure}
+
+\subsection{Bases de datos separadas}
+Cada componente tiene su propia base (Fig.~\ref{fig:bases}): \texttt{bus\_pasajeros}, \texttt{bus\_viajes}, \texttt{bus\_pagos} y \texttt{bus\_web}. Los datos se relacionan solo por identificadores (DNI, id de viaje, id de pago), sin claves foráneas entre bases. En la tabla \texttt{pagos} de \texttt{bus\_pagos} (Fig.~\ref{fig:pagos}) se ven los pagos aprobados, rechazados y reembolsados que dejaron las pruebas.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{t2_24_phpmyadmin_bases.png}
+\caption{Bases de datos del sistema en phpMyAdmin (\texttt{bus\_pagos}, \texttt{bus\_pasajeros}, \texttt{bus\_viajes} y \texttt{bus\_web}; \texttt{bus\_pasajes} es la de la Tarea 1).}
+\label{fig:bases}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{t2_25_phpmyadmin_pagos.png}
+\caption{Tabla \texttt{pagos} de la base \texttt{bus\_pagos}.}
+\label{fig:pagos}
+\end{figure}
+
+\subsection{Tiempos de respuesta}
+Se midió el tiempo total de 30 peticiones a cada página, en el mismo equipo, con la versión monolítica y la de microservicios (Tabla~\ref{tab:tiempos}). Una consulta directa a un servicio (\texttt{GET /api/viajes/1}) tardó 75~ms en promedio.
+
+\begin{table}[H]
+\centering
+\caption{Tiempo de respuesta promedio de 30 peticiones (ms)}
+\label{tab:tiempos}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Página} & \textbf{Monolito} & \textbf{Microservicios} & \textbf{Llamadas internas} & \textbf{Diferencia} \\
+\midrule
+Panel del pasajero & 80 & 152 & 1 & +72 \\
+Lista de viajes & 82 & 223 & 2 & +141 \\
+Mapa de asientos & 85 & 231 & 2 & +146 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La diferencia crece con el número de llamadas internas: cada una añade unos 70~ms, que es lo que tarda en atenderse una petición HTTP completa a otra aplicación CodeIgniter (conexión, arranque del framework, consulta a la base y respuesta). En el monolito esa misma información se obtiene con una llamada a un método y una consulta SQL. En producción, con los servicios en máquinas distintas, a ese costo se sumaría la latencia real de la red.
+
+\subsection{Comparación entre las dos arquitecturas}
+La Tabla~\ref{tab:comparacion} resume las diferencias observadas entre la Tarea 1 y la Tarea 2.
+
+\begin{table}[H]
+\centering
+\caption{Monolito (Tarea 1) frente a microservicios (Tarea 2)}
+\label{tab:comparacion}
+\small
+\begin{tabular}{p{4cm}p{5.6cm}p{6.2cm}}
+\toprule
+\textbf{Aspecto} & \textbf{Monolito} & \textbf{Microservicios} \\
+\midrule
+Proyectos y bases de datos & 1 proyecto, 1 base de datos & 4 proyectos, 4 bases de datos \\
+Comunicación entre módulos & Llamadas a métodos en memoria & Peticiones HTTP con JSON \\
+Consistencia de la compra & Una transacción ACID & Orquestación con compensación (consistencia eventual) \\
+Si un módulo falla & Un error puede afectar a toda la aplicación & Falla solo lo que depende del servicio caído \\
+Tiempo por página (local) & 80 a 85 ms & 150 a 230 ms \\
+Escalado & Se copia toda la aplicación & Se puede escalar solo el servicio necesario \\
+Datos repetidos & No & Sí: copia del viaje en cada pasaje \\
+Complejidad de desarrollo y despliegue & Baja & Alta: contratos de API, errores de red, 4 despliegues \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusiones}
+\begin{itemize}
+\item Se dividió el sistema de venta de pasajes en tres microservicios (pasajeros, viajes y pagos) y una web, cada uno con su base de datos y una API JSON con códigos de estado HTTP claros (200, 201, 402, 404, 409, 422 y 503).
+\item Al no existir una transacción única, la compra se resolvió como una saga de tres pasos con compensaciones: si falla el pago se libera el asiento, y si falla el guardado se reembolsa y se libera. Las pruebas confirmaron que, ante un pago rechazado o un servicio caído, no queda ningún cobro ni asiento bloqueado.
+\item La arquitectura aísla los fallos: con \texttt{ms-pagos} caído la web sigue mostrando boletos y con \texttt{ms-viajes} caído sigue mostrando el panel; solo fallan las operaciones que dependen del servicio caído, y lo hacen con un mensaje claro.
+\item El costo es la latencia y la complejidad: cada llamada interna añadió unos 70~ms (150 a 230~ms por página frente a unos 80~ms del monolito), hay que mantener cuatro proyectos y las partes deben acordar contratos de API.
+\item Para este sistema pequeño el monolito es más simple y rápido; los microservicios compensan cuando el sistema crece y partes distintas necesitan escalar, desplegarse o fallar de forma independiente. Como mejoras futuras quedan autenticar las llamadas entre servicios, ubicarlos en servidores distintos y usar una cola de mensajes con reintentos para las compensaciones.
+\end{itemize}
+
+\begin{thebibliography}{99}
+\bibitem{kurose} J. F. Kurose y K. W. Ross, \emph{Computer Networking: A Top-Down Approach}, 8th ed. Hoboken, NJ, USA: Pearson, 2021.
+\bibitem{rfc9110} R. Fielding, M. Nottingham y J. Reschke, ``HTTP Semantics,'' IETF, RFC 9110, jun. 2022. [En línea]. Disponible: \url{https://www.rfc-editor.org/rfc/rfc9110}
+\bibitem{fielding} R. T. Fielding, ``Architectural Styles and the Design of Network-based Software Architectures,'' tesis doctoral, University of California, Irvine, 2000.
+\bibitem{lewis-fowler} J. Lewis y M. Fowler, ``Microservices,'' martinfowler.com, mar. 2014. [En línea]. Disponible: \url{https://martinfowler.com/articles/microservices.html}
+\bibitem{newman} S. Newman, \emph{Building Microservices}, 2nd ed. Sebastopol, CA, USA: O'Reilly Media, 2021.
+\bibitem{saga} C. Richardson, ``Pattern: Saga,'' microservices.io. [En línea]. Disponible: \url{https://microservices.io/patterns/data/saga.html}
+\bibitem{ci4} CodeIgniter Foundation, ``CodeIgniter 4 User Guide: CURLRequest and RESTful Resources.'' [En línea]. Disponible: \url{https://codeigniter.com/user_guide/}
+\bibitem{xampp} Apache Friends, ``XAMPP Apache + MariaDB + PHP + Perl.'' [En línea]. Disponible: \url{https://www.apachefriends.org/}
+\end{thebibliography}
+
+\end{document}

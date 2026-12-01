@@ -1,0 +1,28 @@
+# Archivos temporales y de sesión de CodeIgniter 4
+*/writable/cache/*
+!*/writable/cache/index.html
+!*/writable/cache/.htaccess
+
+*/writable/logs/*
+!*/writable/logs/index.html
+!*/writable/logs/.htaccess
+
+*/writable/session/*
+!*/writable/session/index.html
+!*/writable/session/.htaccess
+
+*/writable/debugbar/*
+!*/writable/debugbar/index.html
+!*/writable/debugbar/.htaccess
+
+*/writable/uploads/*
+!*/writable/uploads/index.html
+!*/writable/uploads/.htaccess
+
+# Entorno y empaquetados
+.env
+*/.env
+*.rar
+*.zip
+.DS_Store
+Thumbs.db

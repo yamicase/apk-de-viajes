@@ -1,0 +1,113 @@
+=====================================================================
+ TAREA 2 - VENTA DE PASAJES DE BUS  (MICROSERVICIOS)
+ CodeIgniter 4 + MySQL (XAMPP)
+ Grupo 19 - Redes, Arquitectura y Comunicaciones - UNMSM
+=====================================================================
+
+QUE CONTIENE ESTA CARPETA
+  ms-pasajeros\  Servicio 1: registrar y consultar pasajeros (API JSON)
+  ms-viajes\     Servicio 2: rutas, viajes y asientos        (API JSON)
+  ms-pagos\      Servicio 3: cobro simulado y reembolsos     (API JSON)
+  ms-web\        La pagina web: muestra las pantallas y llama a los
+                 3 servicios por HTTP.
+  informe\       Informe en LaTeX (informe.tex), capturas y codigo.
+  informe.pdf    El informe listo para leer.
+
+  Cada carpeta es un proyecto CodeIgniter 4 completo e independiente
+  (el framework ya viene dentro, NO hay que instalarlo) y tiene su
+  propia base de datos y su propio archivo .sql en la raiz:
+
+     ms-pasajeros -> bus_pasajeros  (pasajeros.sql)
+     ms-viajes    -> bus_viajes     (viajes.sql)
+     ms-pagos     -> bus_pagos      (pagos.sql)
+     ms-web       -> bus_web        (web.sql)
+
+DONDE ESTA EL CODIGO
+  Cliente HTTP hacia los servicios : ms-web\app\Libraries\ApiClient.php
+  Compra con compensacion          : ms-web\app\Controllers\Pasajes.php
+                                     (metodo comprar)
+  API de cada servicio             : ms-<servicio>\app\Controllers\
+  Rutas de cada servicio           : ms-<servicio>\app\Config\Routes.php
+
+REQUISITO
+  XAMPP instalado en C:\xampp (Apache + MySQL + PHP 8.2).
+  Descarga: https://www.apachefriends.org
+
+---------------------------------------------------------------------
+ INSTALACION AUTOMATICA
+---------------------------------------------------------------------
+  Si la carpeta incluye INSTALAR.bat: doble clic. Instala los 4
+  proyectos, importa las 4 bases, comprueba que cada servicio responde
+  y abre la aplicacion.
+
+---------------------------------------------------------------------
+ INSTALACION MANUAL (paso a paso)
+---------------------------------------------------------------------
+  1. Instalar XAMPP en C:\xampp (si no esta instalado).
+
+  2. Activar la extension "intl": abrir C:\xampp\php\php.ini, buscar
+     ;extension=intl  y quitarle el punto y coma. Guardar.
+
+  3. Copiar las 4 carpetas (ms-pasajeros, ms-viajes, ms-pagos y ms-web)
+     dentro de C:\xampp\htdocs\
+
+  4. Abrir el Panel de Control de XAMPP (C:\xampp\xampp-control.exe)
+     y pulsar "Start" en Apache y en MySQL.
+
+  5. Crear las 4 bases de datos. En http://127.0.0.1/phpmyadmin ->
+     pestana "Importar", importar uno por uno estos archivos:
+         C:\xampp\htdocs\ms-pasajeros\pasajeros.sql
+         C:\xampp\htdocs\ms-viajes\viajes.sql
+         C:\xampp\htdocs\ms-pagos\pagos.sql
+         C:\xampp\htdocs\ms-web\web.sql
+
+  6. Abrir la aplicacion web:
+         http://127.0.0.1/ms-web/public/
+
+---------------------------------------------------------------------
+ DIRECCIONES DE LOS SERVICIOS (responden JSON)
+---------------------------------------------------------------------
+  http://127.0.0.1/ms-pasajeros/public/     (estado del servicio)
+  http://127.0.0.1/ms-pasajeros/public/api/pasajeros/70000002
+  http://127.0.0.1/ms-viajes/public/api/rutas
+  http://127.0.0.1/ms-viajes/public/api/viajes
+  http://127.0.0.1/ms-viajes/public/api/viajes/1
+  http://127.0.0.1/ms-pagos/public/api/pagos/1
+
+---------------------------------------------------------------------
+ DATOS DE PRUEBA
+---------------------------------------------------------------------
+  DNI 99999999 : no registrado   -> formulario para registrarlo
+  DNI 70000001 : Ana Torres      -> registrada, SIN pasajes
+  DNI 70000002 : Carlos Rojas    -> registrado, CON 2 pasajes
+                                    (uno sale en 1 hora: no se puede anular)
+  DNI 70000003 : Lucia Mendoza   -> solo tiene un pasaje anulado
+
+  Pago con tarjeta (simulado): sirve cualquier numero de 16 digitos.
+  Si el numero termina en 0, el servicio de pagos lo rechaza (HTTP 402).
+
+---------------------------------------------------------------------
+ SIMULAR LA CAIDA DE UN SERVICIO (para la demostracion)
+---------------------------------------------------------------------
+  Con el archivo SIMULAR-CAIDA.bat (si esta incluido), o a mano:
+  crear un archivo vacio llamado  apagado.flag  dentro de la carpeta
+     C:\xampp\htdocs\ms-pagos\writable\       (o ms-viajes / ms-pasajeros)
+  Mientras exista, ese servicio responde 503 (no disponible) y la web
+  muestra un mensaje de error controlado. Para "encenderlo" otra vez,
+  borrar el archivo apagado.flag.
+
+---------------------------------------------------------------------
+ VOLVER A LOS DATOS INICIALES
+---------------------------------------------------------------------
+  Importar de nuevo los 4 archivos .sql (paso 5).
+
+---------------------------------------------------------------------
+ SI ALGO FALLA
+---------------------------------------------------------------------
+  - Pagina en blanco o error 500: revisar que "intl" este activa y
+    reiniciar Apache.
+  - "El servicio de ... no esta disponible": abrir en el navegador la
+    direccion del servicio (ver lista de arriba); si no responde, revisar
+    que la carpeta ms-... este en C:\xampp\htdocs y que no exista el
+    archivo writable\apagado.flag.
+  - Errores detallados: carpeta writable\logs\ de cada proyecto.
