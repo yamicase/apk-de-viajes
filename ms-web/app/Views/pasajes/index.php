@@ -34,6 +34,8 @@
                             <label for="sb-origen">Origen (Ciudad de salida)</label>
                             <input type="text" name="origen" id="sb-origen" list="lista-origenes" placeholder="¿De dónde sales? Ej: Lima" autocomplete="off">
                         </div>
+                        <button type="button" class="btn-swap" title="Invertir origen y destino" aria-label="Invertir origen y destino"
+                                onclick="var o=document.getElementById('sb-origen'),d=document.getElementById('sb-destino'),t=o.value;o.value=d.value;d.value=t;">&#8644;</button>
                         <div class="sb-field">
                             <label for="sb-destino">Destino (Lugar a donde vas)</label>
                             <input type="text" name="destino" id="sb-destino" list="lista-destinos" placeholder="¿A dónde vas? Ej: Cusco" autocomplete="off">
@@ -90,12 +92,14 @@
                         <a class="boton verde" href="<?= base_url('viajes') ?>">Comprar pasaje</a>
                     </div>
                     <form method="post" action="<?= base_url('logout') ?>" style="margin-top:10px; text-align:right;">
+                        <?= csrf_field() ?>
                         <button type="submit" class="peligro chico">Cerrar sesión</button>
                     </form>
                 <?php else: ?>
                     <h2>Ingresa a tu cuenta</h2>
                     <p class="nota" style="margin:0 0 12px;">Inicia sesión con tu DNI y contraseña para comprar o gestionar tus boletos.</p>
                     <form method="post" action="<?= base_url('login') ?>">
+                        <?= csrf_field() ?>
                         <div class="fila">
                             <label for="dni">DNI (8 dígitos)</label>
                             <input type="text" name="dni" id="dni" maxlength="8" inputmode="numeric" placeholder="Ej: 70000001" required>

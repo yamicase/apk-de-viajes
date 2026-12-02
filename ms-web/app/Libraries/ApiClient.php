@@ -23,7 +23,12 @@ class ApiClient
             'http_errors'     => false,   // los 4xx/5xx no lanzan excepción: los revisamos nosotros
         ], null, null, false);
 
-        $opciones = ['headers' => ['Accept' => 'application/json']];
+        $opciones = [
+            'headers' => [
+                'Accept'    => 'application/json',
+                'X-API-Key' => $config->apiKey,
+            ],
+        ];
         if ($json !== []) {
             $opciones['json'] = $json;
         }
@@ -46,5 +51,45 @@ class ApiClient
         }
 
         return ['status' => $estado, 'data' => $datos];
+    }
+
+    /**
+     * Comprueba la salud de un microservicio en su endpoint raíz y mide latencia.
+     */
+    public function ping(string $servicio): array
+    {
+        $config = config(Servicios::class);
+        $inicio = hrtime(true);
+
+        try {
+            $cliente = Services::curlrequest([
+                'baseURI'         => $config->urls[$servicio],
+                'timeout'         => 2,
+                'connect_timeout' => 1,
+                'http_errors'     => false,
+            ], null, null, false);
+
+            $resp   = $cliente->request('GET', '', ['headers' => ['Accept' => 'application/json']]);
+            $latMs  = (int) round((hrtime(true) - $inicio) / 1_000_000);
+            $status = $resp->getStatusCode();
+            $data   = json_decode((string) $resp->getBody(), true);
+            $ok     = ($status === 200 && is_array($data));
+
+            return [
+                'activo'     => $ok,
+                'status'     => $status,
+                'latencia_ms'=> $latMs,
+                'error'      => $ok ? null : ($data['error'] ?? "HTTP {$status}"),
+            ];
+        } catch (\Throwable $e) {
+            $latMs = (int) round((hrtime(true) - $inicio) / 1_000_000);
+
+            return [
+                'activo'      => false,
+                'status'      => 0,
+                'latencia_ms' => $latMs,
+                'error'       => 'Sin conexión',
+            ];
+        }
     }
 }

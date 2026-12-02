@@ -20,4 +20,17 @@ class Servicios extends BaseConfig
 
     // Segundos de espera antes de dar por caído a un servicio
     public int $timeout = 5;
+
+    // Clave compartida interna entre ms-web y los microservicios API
+    public string $apiKey = 'perubus-interno-2026-clave';
+
+    public function __construct()
+    {
+        parent::__construct();
+
+        $envKey = getenv('PERUBUS_API_KEY');
+        if (is_string($envKey) && $envKey !== '') {
+            $this->apiKey = $envKey;
+        }
+    }
 }

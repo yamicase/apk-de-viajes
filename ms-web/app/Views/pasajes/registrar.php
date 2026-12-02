@@ -10,6 +10,7 @@
 
 <div class="auth-wrap">
     <form method="post" action="<?= base_url('registro') ?>">
+        <?= csrf_field() ?>
         <div class="fila">
             <label for="dni">DNI (8 dígitos)</label>
             <input type="text" name="dni" id="dni" maxlength="8" inputmode="numeric" value="<?= esc($old['dni'] ?? '') ?>" placeholder="Ej: 71234567" required autofocus>

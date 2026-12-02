@@ -38,26 +38,34 @@
             <div class="b-dato"><small>Hora de embarque</small><span><?= hora_corta($pasaje['hora']) ?> h</span></div>
             <div class="b-dato"><small>Bus asignado</small><span><?= esc($pasaje['bus']) ?></span></div>
             <div class="b-dato"><small>Importe pagado</small><span><?= soles($pasaje['monto']) ?></span></div>
+            <div class="b-dato"><small>Método de pago</small><span><?= esc(ucfirst(strtolower((string) ($pasaje['metodo_pago'] ?? 'TARJETA')))) ?></span></div>
             <div class="b-dato"><small>Código de pago</small><span><?= esc($pasaje['codigo_pago'] ?? '-') ?></span></div>
         </div>
     </div>
 
     <div class="boleto-foot">
-        <span>Presenta este boleto electrónico y tu DNI físico 30 minutos antes de la salida.</span>
-        <svg width="130" height="24" viewBox="0 0 130 24" aria-hidden="true">
-            <rect x="0" y="2" width="3" height="20" fill="#0b192c"/><rect x="5" y="2" width="1" height="20" fill="#0b192c"/>
-            <rect x="9" y="2" width="4" height="20" fill="#0b192c"/><rect x="16" y="2" width="2" height="20" fill="#0b192c"/>
-            <rect x="21" y="2" width="1" height="20" fill="#0b192c"/><rect x="25" y="2" width="3" height="20" fill="#0b192c"/>
-            <rect x="31" y="2" width="2" height="20" fill="#0b192c"/><rect x="36" y="2" width="5" height="20" fill="#0b192c"/>
-            <rect x="44" y="2" width="1" height="20" fill="#0b192c"/><rect x="48" y="2" width="3" height="20" fill="#0b192c"/>
-            <rect x="54" y="2" width="2" height="20" fill="#0b192c"/><rect x="59" y="2" width="4" height="20" fill="#0b192c"/>
-            <rect x="66" y="2" width="1" height="20" fill="#0b192c"/><rect x="70" y="2" width="3" height="20" fill="#0b192c"/>
-            <rect x="76" y="2" width="2" height="20" fill="#0b192c"/><rect x="81" y="2" width="4" height="20" fill="#0b192c"/>
-            <rect x="88" y="2" width="1" height="20" fill="#0b192c"/><rect x="92" y="2" width="3" height="20" fill="#0b192c"/>
-            <rect x="98" y="2" width="2" height="20" fill="#0b192c"/><rect x="103" y="2" width="5" height="20" fill="#0b192c"/>
-            <rect x="111" y="2" width="2" height="20" fill="#0b192c"/><rect x="116" y="2" width="3" height="20" fill="#0b192c"/>
-            <rect x="122" y="2" width="4" height="20" fill="#0b192c"/>
-        </svg>
+        <div>
+            <div>Presenta este boleto electrónico y tu DNI físico 30 minutos antes de la salida.</div>
+            <div style="margin-top:4px; color:var(--navy); font-weight:600;">
+                Escanea para validar tu boleto &middot; N° <?= str_pad((string) $pasaje['id'], 6, '0', STR_PAD_LEFT) ?>
+            </div>
+        </div>
+        <?php
+        $qrPayload = implode('|', [
+            'PERUBUS',
+            'B#' . str_pad((string) $pasaje['id'], 6, '0', STR_PAD_LEFT),
+            'DNI:' . $pasaje['dni'],
+            $pasaje['origen'] . '-' . $pasaje['destino'],
+            $pasaje['fecha'] . ' ' . hora_corta($pasaje['hora']),
+            'A' . (int) $pasaje['asiento'],
+            (string) ($pasaje['codigo_pago'] ?? 'SIN-PAGO'),
+        ]);
+        ?>
+        <div style="display:flex; flex-direction:column; align-items:center; gap:4px;">
+            <div style="padding:6px; background:#fff; border:1px solid var(--border); border-radius:8px; line-height:0;">
+                <?= \App\Libraries\QrSvg::generar($qrPayload, 112) ?>
+            </div>
+        </div>
     </div>
 </div>
 

@@ -29,7 +29,14 @@ class Pasajeros extends BaseController
         return $this->respond([
             'servicio'  => 'pasajeros',
             'estado'    => 'activo',
-            'endpoints' => ['GET /api/pasajeros/{dni}', 'POST /api/pasajeros', 'POST /api/auth/login'],
+            'endpoints' => ['GET /api/pasajeros/{dni}', 'POST /api/pasajeros', 'POST /api/auth/login', 'GET /api/estadisticas'],
+        ]);
+    }
+
+    public function estadisticas()
+    {
+        return $this->respond([
+            'total_pasajeros' => (int) $this->modelo->countAll(),
         ]);
     }
 

@@ -125,4 +125,17 @@ class Session extends BaseConfig
      * seconds.
      */
     public int $lockMaxRetries = 300;
+
+    public function __construct()
+    {
+        parent::__construct();
+
+        if (! is_dir($this->savePath) || ! is_writable($this->savePath)) {
+            $fallback = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'perubus_sessions';
+            if (! is_dir($fallback)) {
+                @mkdir($fallback, 0777, true);
+            }
+            $this->savePath = $fallback;
+        }
+    }
 }

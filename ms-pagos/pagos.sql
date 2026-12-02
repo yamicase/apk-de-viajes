@@ -11,6 +11,7 @@ CREATE TABLE pagos (
     codigo        VARCHAR(20)  NOT NULL UNIQUE,
     referencia    VARCHAR(40)  NOT NULL,
     monto         DECIMAL(8,2) NOT NULL,
+    metodo_pago   VARCHAR(20)  NOT NULL DEFAULT 'TARJETA',
     tarjeta_ult4  CHAR(4)      NOT NULL,
     titular       VARCHAR(100) NOT NULL,
     estado        ENUM('APROBADO','RECHAZADO','REEMBOLSADO') NOT NULL,

@@ -51,8 +51,12 @@ $ini    = strtoupper(mb_substr($partes[0] ?? 'U', 0, 1) . mb_substr($partes[1] ?
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
                 <a class="boton chico" href="<?= base_url('boleto/' . $p['id']) ?>">Ver boleto</a>
+                <?php if ((int) $p['minutos_para_salir'] > 0): ?>
+                    <a class="boton suave chico" href="<?= base_url('pasaje/cambiar-asiento/' . $p['id']) ?>">Cambiar asiento</a>
+                <?php endif ?>
                 <form method="post" action="<?= base_url('pasaje/anular/' . $p['id']) ?>" style="margin:0;"
                       onsubmit="return confirm('¿Anular este pasaje y reembolsar el pago?')">
+                    <?= csrf_field() ?>
                     <button type="submit" class="peligro chico">Anular</button>
                 </form>
             </div>

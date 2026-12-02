@@ -25,6 +25,7 @@ CREATE TABLE pasajes (
     monto             DECIMAL(8,2) NOT NULL,
     pago_id           INT          NOT NULL,
     pago_codigo       VARCHAR(20)  NOT NULL,
+    metodo_pago       VARCHAR(20)  NOT NULL DEFAULT 'TARJETA',
     estado            ENUM('ACTIVO','ANULADO') NOT NULL DEFAULT 'ACTIVO',
     ocupa             TINYINT      NULL DEFAULT 1,
     fecha_compra      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,

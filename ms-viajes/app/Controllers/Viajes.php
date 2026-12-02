@@ -30,10 +30,16 @@ class Viajes extends BaseController
             'servicio'  => 'viajes',
             'estado'    => 'activo',
             'endpoints' => [
-                'GET /api/empresas', 'GET /api/rutas', 'GET /api/viajes', 'GET /api/viajes/{id}',
-                'POST /api/viajes/{id}/reservar', 'DELETE /api/viajes/{id}/asientos/{asiento}',
+                'GET /api/empresas', 'GET /api/rutas', 'GET /api/viajes', 'GET /api/conexiones',
+                'GET /api/estadisticas', 'GET /api/viajes/{id}', 'POST /api/viajes/{id}/reservar',
+                'DELETE /api/viajes/{id}/asientos/{asiento}',
             ],
         ]);
+    }
+
+    public function estadisticas()
+    {
+        return $this->respond($this->modelo->estadisticas());
     }
 
     public function empresas()
@@ -56,6 +62,23 @@ class Viajes extends BaseController
         $destino = trim((string) $this->request->getGet('destino')) ?: null;
 
         return $this->respond($this->modelo->listar($ruta, $fecha, $empresa, $origen, $destino));
+    }
+
+    public function conexiones()
+    {
+        $origen  = trim((string) $this->request->getGet('origen'));
+        $destino = trim((string) $this->request->getGet('destino'));
+        $fecha   = (string) $this->request->getGet('fecha');
+        $fecha   = preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) ? $fecha : null;
+        $empresa = (int) $this->request->getGet('empresa_id') ?: null;
+        $orden   = (string) $this->request->getGet('orden');
+        $orden   = in_array($orden, ['optimo', 'barato', 'rapido'], true) ? $orden : 'optimo';
+
+        if ($origen === '' || $destino === '') {
+            return $this->respond(['error' => 'Debes indicar origen y destino.'], 422);
+        }
+
+        return $this->respond($this->modelo->conexiones($origen, $destino, $fecha, $orden, $empresa));
     }
 
     public function ver(int $id)

@@ -9,6 +9,7 @@
 <div class="auth-wrap">
     <p class="nota" style="margin-top:0;">Ingresa con tu DNI y contraseña para comprar pasajes o ver tus boletos.</p>
     <form method="post" action="<?= base_url('login') ?>">
+        <?= csrf_field() ?>
         <div class="fila">
             <label for="dni">DNI (8 dígitos)</label>
             <input type="text" name="dni" id="dni" maxlength="8" inputmode="numeric" value="<?= esc($old['dni'] ?? '') ?>" placeholder="Ej: 70000001" required autofocus>
